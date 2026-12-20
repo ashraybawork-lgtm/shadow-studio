@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shadow Studio — Light and Shadow Game</title>
+<meta name="description" content="Play Shadow Studio, a free interactive light and shadow game. Move the lamp, rotate the cutout, and match the silhouette in your browser.">
+<link rel="canonical" href="https://playshadowstudio.netlify.app/">
+<meta property="og:title" content="Shadow Studio — Light and Shadow Game">
+<meta property="og:description" content="Move the lamp, rotate the cutout, and match the shadow in this free browser game.">
+<meta property="og:url" content="https://playshadowstudio.netlify.app/">
+<meta property="og:type" content="website">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161923;color:#f9ebd4;font:16px system-ui,sans-serif}main{max-width:900px;margin:auto;padding:24px 16px 44px}header,.controls{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}h1{font-size:clamp(36px,7vw,62px);letter-spacing:-.06em;margin:0}.tag{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#f1b778}p{color:#c7c3bc;line-height:1.5;margin:8px 0 16px}.stage{border:1px solid #615545;border-radius:22px;overflow:hidden;background:#2b2830}canvas{display:block;width:100%;height:auto;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.controls{justify-content:flex-start;margin:14px 0}button{font:600 15px system-ui;border:1px solid #534d49;background:#302d34;color:#f8ebd8;border-radius:12px;padding:11px 15px;cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #ffd48b;outline-offset:2px}button.primary{background:#ffc982;color:#312116;border:0}button:disabled{opacity:.45;cursor:default}.info{border:1px solid #45424a;background:#23232e;border-radius:16px;padding:14px 18px}.meter{height:7px;background:#423e43;border-radius:9px;overflow:hidden;margin:10px 0}.meter i{display:block;height:100%;background:#ffc982;transition:width .2s}#message{color:#ffe0ab;margin:5px 0}.small{font-size:13px;color:#c7c3bc}
+</style></head><body><main><header><div><div class="tag">A light & shadow game</div><h1>Shadow Studio</h1></div><button id="sound">Sound off</button></header>
+<p>Drag the glowing lamp around the cutout. Match its shadow to the dotted silhouette.</p>
+<div class="stage"><canvas id="stage" width="760" height="480" aria-label="Interactive lamp and shadow canvas"></canvas></div>
+<div class="controls"><button id="left">↶ Rotate left</button><button id="right">↷ Rotate right</button><button id="reset">Reset</button><button id="next" class="primary" disabled>Next shadow</button></div>
+<div class="controls" aria-label="Fine lamp adjustment"><span class="small">Fine move</span><button data-nudge="0,-1" aria-label="Move lamp up">↑</button><button data-nudge="-1,0" aria-label="Move lamp left">←</button><button data-nudge="1,0" aria-label="Move lamp right">→</button><button data-nudge="0,1" aria-label="Move lamp down">↓</button><button id="fineLeft">↶ 2.5°</button><button id="fineRight">↷ 2.5°</button></div>
+<div class="info"><div id="level" class="tag"></div><div class="meter"><i id="bar"></i></div><p id="message" aria-live="polite">Move the lamp to begin.</p><div class="small">The dotted outline is your target. Rotate the cutout when its silhouette needs to turn. Get close to capture the shadow.</div></div>
+</main><script>
+const $=id=>document.getElementById(id),cv=$('stage'),c=cv.getContext('2d'),O={x:380,y:240};
+const forms=[
+ [[-28,-45],[30,-45],[30,-15],[5,-15],[5,38],[-28,38]],
+ [[0,-46],[43,35],[-43,35]],
+ [[-40,-32],[12,-32],[12,-45],[43,-4],[12,32],[12,15],[-40,15]],
+ [[-40,-35],[0,-35],[0,-4],[39,-4],[39,35],[-40,35]]
+];
+let level=0,lamp={x:220,y:130},angle=0,target,form,drag=false,won=false,sound=false,audio=null,celebrate=0,match=0;
+function project(p,a){let dx=O.x-p.x,dy=O.y-p.y,d=Math.hypot(dx,dy);return {x:O.x+dx*.83,y:O.y+dy*.83,s:1.15+d/310,a}}
+function seeded(n){return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}}
+function setup(){
+ let r=seeded(4711+level*7919);angle=0;lamp={x:210,y:135};
+ if(level<4){
+  form=forms[level];let goals=[{x:505,y:145,a:0},{x:250,y:105,a:0},{x:530,y:320,a:Math.PI/4},{x:245,y:355,a:Math.PI/2}];
+  let g=goals[level];target=project(g,g.a);
+ }else{
+  let points=4+Math.min(7,Math.floor(level/4))+Math.floor(r()*3),phase=r()*Math.PI*2;
+  form=Array.from({length:points*2},(_,i)=>{
+   let a=phase+i*Math.PI/points,rad=i%2?20+r()*14:37+r()*10;
+   return [Math.cos(a)*rad,Math.sin(a)*rad];
+  });
+  // Every target is generated from a reachable lamp position and rotation.
+  let theta=r()*Math.PI*2,dist=110+r()*85;
+  let g={x:O.x+Math.cos(theta)*dist,y:O.y+Math.sin(theta)*dist};
+  g.a=(Math.floor(r()*(level<8?8:144))*(level<8?Math.PI/4:Math.PI/72));
+  target=project(g,g.a);
+ }
+ won=false;celebrate=0;$('level').textContent='Level '+(level+1)+' · '+(level<4?'Learning':level<8?'Tricky':'Precision');
+ $('next').disabled=true;$('message').textContent='Move the lamp to align the shadow with the dotted outline.';
+ try{localStorage.setItem('shadowStudioLevel',String(level))}catch(e){}
+}
+function polygon(x,y,s,a){c.beginPath();let co=Math.cos(a),si=Math.sin(a);form.forEach(([u,v],i)=>{let px=x+s*(u*co-v*si),py=y+s*(u*si+v*co);i?c.lineTo(px,py):c.moveTo(px,py)});c.closePath()}
+function tone(win=false){if(!sound)return;try{audio=audio||new AudioContext();if(audio.state==='suspended')audio.resume();let t=audio.currentTime;(win?[523,659,784,1047]:[440,554]).forEach((f,i)=>{let o=audio.createOscillator(),g=audio.createGain(),s=t+i*.09;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.09,s+.02);g.gain.exponentialRampToValueAtTime(.0001,s+.48);o.connect(g);g.connect(audio.destination);o.start(s);o.stop(s+.5)})}catch(e){}}
+$('sound').onclick=()=>{sound=!sound;$('sound').textContent=sound?'Sound on':'Sound off';if(sound)tone()};
+function evaluate(){let p=project(lamp,angle),dist=Math.hypot(p.x-target.x,p.y-target.y),scale=Math.abs(p.s-target.s),rot=Math.abs(Math.atan2(Math.sin(p.a-target.a),Math.cos(p.a-target.a)));let tolerance=level<4?6:Math.max(1.8,5.5-level*.22);let err=Math.max(dist/tolerance,scale/(tolerance/150),rot/(tolerance/85));match=Math.max(0,1-err/40);$('bar').style.width=match*100+'%';
+ if(!won&&err<=1){won=true;celebrate=performance.now();$('next').disabled=false;$('message').textContent='Shadow captured! Your placement has been kept.';tone(true)}else if(won&&err>1){won=false;$('next').disabled=true;$('message').textContent='Keep aligning the shadow.'}else if(!won)$('message').textContent=err<3?'Almost there. Fine-tune the lamp or rotation.':'Move the lamp and rotate the cutout to align the shadows.'}
+function coords(e){let r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*760/r.width,y:(e.clientY-r.top)*480/r.height}}
+function move(e){let p=coords(e);lamp={x:Math.max(25,Math.min(735,p.x)),y:Math.max(25,Math.min(455,p.y))};evaluate()}
+cv.onpointerdown=e=>{drag=true;cv.setPointerCapture(e.pointerId);move(e)};
+cv.onpointermove=e=>{if(drag)move(e)};cv.onpointerup=cv.onpointercancel=()=>{drag=false};
+function turn(d){angle+=d*Math.PI/8;tone();evaluate()}
+$('left').onclick=()=>turn(-1);$('right').onclick=()=>turn(1);
+function fineTurn(d){angle+=d*Math.PI/72;tone();evaluate()}
+$('fineLeft').onclick=()=>fineTurn(-1);$('fineRight').onclick=()=>fineTurn(1);
+$('reset').onclick=()=>{setup();evaluate()};$('next').onclick=()=>{if(won){level++;setup();evaluate()}};
+document.addEventListener('keydown',e=>{if(e.key==='[')turn(-1);if(e.key===']')turn(1)});
+function nudge(dx,dy){lamp.x=Math.max(25,Math.min(735,lamp.x+dx));lamp.y=Math.max(25,Math.min(455,lamp.y+dy));evaluate()}
+document.querySelectorAll('[data-nudge]').forEach(b=>b.onclick=()=>nudge(...b.dataset.nudge.split(',').map(Number)));
+document.addEventListener('keydown',e=>{let d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(d){e.preventDefault();nudge(d[0]*(e.shiftKey?5:1),d[1]*(e.shiftKey?5:1))}});
+function draw(t){let g=c.createRadialGradient(lamp.x,lamp.y,10,O.x,O.y,550);g.addColorStop(0,'#a88250');g.addColorStop(.45,'#67503d');g.addColorStop(1,'#302936');c.fillStyle=g;c.fillRect(0,0,760,480);
+ c.fillStyle='#ffe7b30c';for(let x=0;x<760;x+=24)for(let y=0;y<480;y+=24)c.fillRect(x,y,2,2);
+ polygon(target.x,target.y,target.s,target.a);c.fillStyle='#ffe0a418';c.fill();c.strokeStyle='#ffe1a7';c.lineWidth=2.5;c.setLineDash([6,6]);c.stroke();c.setLineDash([]);
+ let p=project(lamp,angle);c.save();c.shadowColor='#231c28aa';c.shadowBlur=9;polygon(p.x,p.y,p.s,p.a);c.fillStyle=won?'#335044cc':'#302734c9';c.fill();c.restore();
+ c.save();c.shadowColor='#ffe4a0';c.shadowBlur=14;polygon(O.x,O.y,1,angle);c.fillStyle='#dfac70';c.fill();c.strokeStyle='#ffdaa1';c.lineWidth=2;c.stroke();c.restore();
+ let glow=c.createRadialGradient(lamp.x,lamp.y,2,lamp.x,lamp.y,35);glow.addColorStop(0,'#fff6d6');glow.addColorStop(.3,'#ffcc78bb');glow.addColorStop(1,'#ffbd6400');c.fillStyle=glow;c.fillRect(lamp.x-35,lamp.y-35,70,70);c.beginPath();c.arc(lamp.x,lamp.y,8,0,7);c.fillStyle='#fff0c0';c.fill();
+ c.font='13px system-ui';c.fillStyle='#ffe8bc';c.fillText('LAMP',Math.min(700,Math.max(8,lamp.x-18)),Math.max(16,lamp.y-18));
+ if(won){let age=(t-celebrate)/1000;for(let i=0;i<38;i++){let a=i*2.4,r=age*(28+i*2);if(age<2.5){c.globalAlpha=Math.max(0,1-age/2.5);c.fillStyle='#ffdb89';c.beginPath();c.arc(target.x+Math.cos(a)*r,target.y+Math.sin(a)*r+age*age*10,3,0,7);c.fill()}}c.globalAlpha=1}
+ requestAnimationFrame(draw)}
+try{let saved=Number(localStorage.getItem('shadowStudioLevel'));if(Number.isSafeInteger(saved)&&saved>=0&&saved<100000)level=saved}catch(e){}
+setup();evaluate();requestAnimationFrame(draw);
+</script></body></html>
